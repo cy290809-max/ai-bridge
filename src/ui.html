@@ -769,6 +769,8 @@ $('#fxBtn').addEventListener('click', () => applyFx(document.body.classList.cont
    做法：不改造每处模板，而是在文本节点上做替换。静态文案和 JS 动态渲染出来的
    文案都会经过同样的路径，MutationObserver 负责接住后来插入的节点。 */
 const EN_MAP = [
+  ['未知', 'unknown'],
+  ['运行', 'run'],
   ['统一', 'align'],
   ['自定义…', 'custom…'],
   ['跟随配置', 'use config'],
