@@ -48,7 +48,7 @@ function listRuns() {
       let headline = '';
       if (existsSync(resultPath)) {
         const txt = readFileSync(resultPath, 'utf8');
-        const m = txt.match(/^# 结论[：:]\s*(.+)$/m);
+        const m = txt.match(/^# (?:结论|成果|成品)[：:]\s*(.+)$/m);
         if (m) headline = m[1].trim();
         const conv = txt.match(/是否谈拢[：:]\s*([^\n]+)/);
         if (conv) headline += ` ｜ ${conv[1].trim()}`;

@@ -694,6 +694,8 @@ $('#fxBtn').addEventListener('click', () => applyFx(document.body.classList.cont
    做法：不改造每处模板，而是在文本节点上做替换。静态文案和 JS 动态渲染出来的
    文案都会经过同样的路径，MutationObserver 负责接住后来插入的节点。 */
 const EN_MAP = [
+  ['｜ 是（双方 AGREE）', '｜ agreed (both AGREE)'],
+  ['｜ 否（到轮数上限仍未一致）', '｜ not converged (hit round limit)'],
   ['| 是（双方 AGREE）', '| agreed (both AGREE)'],
   ['| 否（到轮数上限仍未一致）', '| not converged (hit round limit)'],
   ['这条记录的实时日志没留下（实时只对当场开跑的任务有效）。', 'No live log was kept for this run (live logs only exist while a run is in progress).'],
