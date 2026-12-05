@@ -1,0 +1,23 @@
+{
+  "name": "ai-bridge",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "让本机上几个 AI 命令行互相辩论、互相审查：一个写一个审，循环到通过为止；或者两个 AI 就同一问题对撞到都同意。零依赖，带网页与桌面面板。",
+  "keywords": ["ai", "multi-agent", "claude", "codex", "deepseek", "debate", "code-review", "windows"],
+  "license": "MIT",
+  "bin": {
+    "ai-bridge": "./src/cli.mjs"
+  },
+  "scripts": {
+    "doctor": "node src/cli.mjs doctor",
+    "demo": "node src/cli.mjs demo",
+    "debate": "node src/cli.mjs debate",
+    "review": "node src/cli.mjs review",
+    "verify": "node src/cli.mjs verify",
+    "ui": "node src/cli.mjs ui"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

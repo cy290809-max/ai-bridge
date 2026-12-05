@@ -1,0 +1,30 @@
+# 本机状态，别提交
+bridge.config.json
+launcher-run.log
+*.log
+
+# 运行产物
+runs/
+artifacts/
+demo/
+.bridge-tmp/
+.scratch/
+
+# 各 CLI 的临时家目录（里面有 auth.json / 凭据）
+.codex-home/
+.dsh-home/
+
+# 桌面 App 的构建产物与运行时缓存
+AI中转站.exe
+*.exe
+webview-data/
+desktop/lib/
+Microsoft.Web.WebView2.*.dll
+WebView2Loader.dll
+
+# 编辑器 / 系统
+node_modules/
+.vs/
+.vscode/
+Thumbs.db
+desktop.ini
