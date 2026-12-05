@@ -120,6 +120,16 @@ runs/<时间戳>/           每次运行的 transcript.md / result.md / messages
 - 上游限流是常态。桥会重试并退避，但**一个 3 轮辩论真跑下来 3–6 分钟**是正常范围。
 - 桌面壳只在 Windows 上验证过；Linux/macOS 用 `node src/cli.mjs ui` + 浏览器即可。
 
+## 网络提示
+
+`github.com` 在国内有时会解析到一个连不上的 IP。`git clone` 卡住时可以指定一个能连的地址（换成你 ping 得通的那个）：
+
+```bash
+git -c http.curloptResolve=github.com:443:140.82.113.3 clone https://github.com/cy290809-max/ai-bridge.git
+```
+
+同理，`push` 也可以用这个参数。长期生效就写进仓库配置：`git config http.curloptResolve github.com:443:140.82.113.3`。
+
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。
