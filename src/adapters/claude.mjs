@@ -6,20 +6,25 @@ const OPTIONAL_FLAGS = ['--append-system-prompt'];
 
 export function createClaudeAdapter(cfg) {
   const c = cfg.claude || {};
+  // model = 'auto' 表示不点名，让中转/后端自己决定。
+  const auto = !c.model || c.model === 'auto';
   const env = {
     ...process.env,
     ANTHROPIC_BASE_URL: c.baseUrl,
     ANTHROPIC_AUTH_TOKEN: c.token || 'sk-local-gateway',
-    ANTHROPIC_MODEL: c.model,
-    ANTHROPIC_SMALL_FAST_MODEL: c.model,
-    ANTHROPIC_DEFAULT_HAIKU_MODEL: c.model,
+    ...(auto ? {} : {
+      ANTHROPIC_MODEL: c.model,
+      ANTHROPIC_SMALL_FAST_MODEL: c.model,
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: c.model,
+    }),
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     DISABLE_TELEMETRY: '1',
     DISABLE_AUTOUPDATER: '1',
   };
 
   async function invoke({ prompt, system, timeoutMs = 240000, cwd }, useOptional = true) {
-    const args = ['-p', prompt, '--output-format', 'text', '--model', c.model];
+    const args = ['-p', prompt, '--output-format', 'text'];
+    if (!auto) args.push('--model', c.model);
     if (useOptional && system) args.push('--append-system-prompt', system);
     return run(c.exe, args, { env, timeoutMs, cwd });
   }

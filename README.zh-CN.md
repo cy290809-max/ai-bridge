@@ -69,6 +69,24 @@ node src/cli.mjs review --task "写一个时钟脚本" --writer claude --reviewe
 node src/cli.mjs ui
 ```
 
+## 换模型
+
+每条通道在 `bridge.config.json` 里有个 `model`，也能**每次运行临时换**，不用改配置：
+
+```bash
+# 这次只把 codex 那边换成 SCNet-Max
+node src/cli.mjs debate "4GB 老笔记本跑 llama.cpp 还是 ollama" --model codex=SCNet-Max
+
+# 交给中转自己决定（这时不传任何模型名）
+node src/cli.mjs review --task "写一个时钟脚本" --model claude=auto,codex=auto
+```
+
+`--model <通道>=<模型>` 可以逗号分隔写多条。`auto` 的含义是「不点名」——由各自的 provider 决定用哪个默认模型。面板里就是参与者下面那三个下拉（分工模式是两个）：第一项「跟随配置」、第二项「auto（后端决定）」，后面是这个中转 `/v1/models` 里真报出来的模型。
+
+`doctor` 两边都会报：你配的是什么、中转给的是什么，所以「配的是 `deepseek-flash`、中转只认 `SCNet-Max`」这种不一致会直接显示出来，而不是悄悄用它跑。
+
+模型始终是逐次显式指定，没有哪条通道自己猜。这是故意的：如果一个桥说不清哪段话是哪个模型写的，它就不可审计；两个同一个模型的实例互相辩论，也证明不了任何事。
+
 ## 配置
 
 首次 `doctor` 会自动探测三台客户端在本机的位置，结果写进 `bridge.config.json`（该文件已在 `.gitignore` 里）：

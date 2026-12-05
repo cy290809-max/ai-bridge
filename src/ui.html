@@ -164,7 +164,8 @@
   @keyframes pulse{50%{opacity:.28;transform:scale(.82)}}
 
   .pane-wrap{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
-  .pane-wrap.running{border-color:rgba(90,169,255,.42);box-shadow:var(--shadow),0 0 0 1px rgba(90,169,255,.25),0 0 46px rgba(90,169,255,.18)}
+  .modelpick{min-width:0;font-size:12px;padding:6px 8px}
+.pane-wrap.running{border-color:rgba(90,169,255,.42);box-shadow:var(--shadow),0 0 0 1px rgba(90,169,255,.25),0 0 46px rgba(90,169,255,.18)}
   .pane-wrap.running::before{
     content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;pointer-events:none;
     background:linear-gradient(120deg,rgba(90,169,255,.65),rgba(125,226,209,.35),rgba(177,140,255,.6),rgba(90,169,255,.65));
@@ -259,10 +260,10 @@
     <div class="field" id="pickDebate">
       <span class="label">参与者</span>
       <div class="row">
-        <select id="a" style="flex:1"></select>
+        <select id="a" data-mbox="#modelA" style="flex:1"></select>
         <span style="color:var(--dim)">vs</span>
-        <select id="b" style="flex:1"></select>
-        <select id="synth" style="flex:1" title="合并者"></select>
+        <select id="b" data-mbox="#modelB" style="flex:1"></select>
+        <select id="synth" data-mbox="#modelS" style="flex:1" title="合并者"></select>
       </div>
       <div class="row">
         <span class="label" style="margin:0">最多轮数</span>
@@ -270,19 +271,28 @@
         <span class="grow"></span>
         <span class="label" style="margin:0">A / B / 合并</span>
       </div>
+      <div class="row" style="gap:6px">
+        <select id="modelA" class="modelpick" style="flex:1" title="A 用哪个模型"></select>
+        <select id="modelB" class="modelpick" style="flex:1" title="B 用哪个模型"></select>
+        <select id="modelS" class="modelpick" style="flex:1" title="合并者用哪个模型"></select>
+      </div>
     </div>
 
     <div class="field" id="pickReview" style="display:none">
       <span class="label">分工</span>
       <div class="row">
-        <select id="writer" style="flex:1"></select>
+        <select id="writer" data-mbox="#modelW" style="flex:1"></select>
         <span style="color:var(--dim)">写 → 审</span>
-        <select id="reviewer" style="flex:1"></select>
+        <select id="reviewer" data-mbox="#modelR" style="flex:1"></select>
       </div>
       <div class="row">
         <span class="label" style="margin:0">返工轮数</span>
         <input id="loops" type="number" min="1" max="5" value="2" style="width:64px">
         <input id="workdir" placeholder="工作目录（可空）" style="flex:1;min-width:90px">
+      </div>
+      <div class="row" style="gap:6px">
+        <select id="modelW" class="modelpick" style="flex:1" title="写手用哪个模型"></select>
+        <select id="modelR" class="modelpick" style="flex:1" title="审查方用哪个模型"></select>
       </div>
     </div>
 
@@ -505,13 +515,50 @@ function startMeter() {
   setMeter('<span class="live-dot"></span> <b>00:00</b>');
 }
 
+let MODELS = null;
+async function loadModels() {
+  try {
+    const data = await api('/api/models');
+    MODELS = data || {};
+  } catch { MODELS = {}; }
+  ['#a', '#b', '#synth', '#writer', '#reviewer'].forEach((sel) => fillModel($(sel)));
+}
+
+/** 三条通道各自的模型下拉：空 = 跟随配置，auto = 让后端决定，其余是这次临时换的。 */
+function fillModel(sel) {
+  if (!sel) return;
+  const ch = sel.value;
+  const info = (MODELS && MODELS[ch]) || { current: '', options: [] };
+  const prev = sel.dataset.model || '';
+  const en = document.documentElement.lang === 'en';
+  const opts = ['<option value="">' + (en ? 'Use config (' : '跟随配置（') + esc(info.current || (en ? 'default' : '默认')) + '）</option>'];
+  opts.push('<option value="auto">' + (en ? 'auto (backend decides)' : 'auto（后端决定）') + '</option>');
+  (info.options || []).forEach((m) => opts.push('<option value="' + esc(m) + '">' + esc(m) + '</option>'));
+  const pick = $(sel.dataset.mbox);
+  if (!pick) return;
+  pick.innerHTML = opts.join('');
+  pick.value = (info.options || []).includes(prev) || prev === 'auto' ? prev : '';
+  pick.dataset.model = pick.value;
+}
+
 async function start() {
   const mode = $('#modeSeg .on').dataset.mode;
   const question = $('#question').value.trim();
   if (!question) { toast('先写点问题或任务', 'bad'); $('#question').focus(); return; }
-  const spec = { mode, question, rounds: Number($('#rounds').value) || 3, loops: Number($('#loops').value) || 2 };
-  if (mode === 'debate') { spec.a = $('#a').value; spec.b = $('#b').value; spec.synth = $('#synth').value; }
-  else { spec.writer = $('#writer').value; spec.reviewer = $('#reviewer').value; spec.workdir = $('#workdir').value.trim(); }
+  const spec = { mode, question, rounds: Number($('#rounds').value) || 3, loops: Number($('#loops').value) || 2, models: {} };
+  if (mode === 'debate') {
+    spec.a = $('#a').value; spec.b = $('#b').value; spec.synth = $('#synth').value;
+    [['#a', '#modelA'], ['#b', '#modelB'], ['#synth', '#modelS']].forEach(([cs, ms]) => {
+      const v = $(ms).value;
+      if (v) spec.models[$(cs).value] = v;
+    });
+  } else {
+    spec.writer = $('#writer').value; spec.reviewer = $('#reviewer').value; spec.workdir = $('#workdir').value.trim();
+    [['#writer', '#modelW'], ['#reviewer', '#modelR']].forEach(([cs, ms]) => {
+      const v = $(ms).value;
+      if (v) spec.models[$(cs).value] = v;
+    });
+  }
 
   $('#start').disabled = true;
   try {
@@ -712,6 +759,11 @@ const EN_MAP = [
   ['互相对论', 'Debate'],
   ['分工协作', 'Work + review'],
   ['参与者', 'Participants'],
+  ['A 用哪个模型', 'Model for A'],
+  ['B 用哪个模型', 'Model for B'],
+  ['合并者用哪个模型', 'Model for the merger'],
+  ['写手用哪个模型', 'Model for the writer'],
+  ['审查方用哪个模型', 'Model for the reviewer'],
   ['辩论：要讨论的问题', 'Debate: the question to argue'],
   ['分工：要干的活（写什么、什么要求）', 'Review: the work to do (what, and what you need)'],
   ['A / B / 合并', 'A / B / merge'],
@@ -951,6 +1003,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopF
   };
   fill('#a', 'claude'); fill('#b', 'codex'); fill('#synth', 'dsh');
   fill('#writer', 'claude'); fill('#reviewer', 'codex');
+  await loadModels();
+  ['#a', '#b', '#synth', '#writer', '#reviewer'].forEach((s) => {
+    $(s).addEventListener('change', () => fillModel($(s)));
+  });
+  $$('.modelpick').forEach((el) => el.addEventListener('change', () => { el.dataset.model = el.value; }));
   renderTemplates('debate');
   loadHealth();
   setInterval(loadHealth, 30000);

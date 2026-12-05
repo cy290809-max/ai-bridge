@@ -9,6 +9,7 @@ import { createMockAdapter } from './adapters/mock.mjs';
 import { runDebate } from './flows/debate.mjs';
 import { runReview } from './flows/review.mjs';
 import { fmtMs, shorten } from './util/text.mjs';
+import { listModels } from './util/models.mjs';
 
 const HELP = `ai-bridge —— 把 Claude / ChatGPT(Codex) / DeepSeek Harness 打通
 
@@ -75,37 +76,7 @@ function tcpReachable(port, host = '127.0.0.1', timeoutMs = 1200) {
   });
 }
 
-/** 问中转要模型清单：OpenAI 风格和 Anthropic 风格都试一遍，拿不到就返回 null。 */
-async function listModels(baseUrl, token) {
-  if (!baseUrl) return null;
-  const base = String(baseUrl).replace(/\/+$/, '');
-  const cands = base.endsWith('/v1') ? [`${base}/models`] : [`${base}/v1/models`, `${base}/models`];
-  for (const url of cands) {
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), 6000);
-    try {
-      const r = await fetch(url, {
-        signal: ac.signal,
-        headers: {
-          authorization: `Bearer ${token || ''}`,
-          'x-api-key': token || '',
-          'anthropic-version': '2023-06-01',
-        },
-      });
-      if (!r.ok) continue;
-      const j = await r.json();
-      const arr = Array.isArray(j.data) ? j.data : Array.isArray(j.models) ? j.models : null;
-      if (!arr) continue;
-      const ids = arr.map((m) => m && (m.id || m.name || m.model)).filter(Boolean);
-      if (ids.length) return ids;
-    } catch {
-      /* 换下一个地址试 */
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  return null;
-}
+
 
 async function cmdDoctor({ flags }) {
   const cfg = flags.refresh ? saveConfig(detectAll()) : loadConfig();
@@ -188,6 +159,37 @@ function pickSynth(flagVal, agents, used) {
   return used.length ? resolveAgent(agents, used[0]) : null;
 }
 
+/** --model claude=xxx,codex=yyy：只覆盖点了名的通道；auto 表示"不指定，让后端决定"。 */
+function parseModelFlags(raw) {
+  const out = {};
+  if (!raw) return out;
+  for (const part of String(raw).split(',')) {
+    const i = part.indexOf('=');
+    if (i <= 0) continue;
+    const k = part.slice(0, i).trim();
+    const v = part.slice(i + 1).trim();
+    if (k && v) out[k] = v;
+  }
+  return out;
+}
+
+function applyModels(cfg, raw) {
+  const models = parseModelFlags(raw);
+  for (const [id, model] of Object.entries(models)) {
+    if (!cfg[id]) cfg[id] = {};
+    cfg[id].model = model;
+  }
+  return models;
+}
+
+/** 把"这次实际用哪个模型"打出来，免得事后分不清是谁答的。 */
+function printModels(cfg, ids) {
+  const parts = ids.filter(Boolean).map((id) => {
+    const m = (cfg[id] && cfg[id].model) || '';
+    return `${id}=${m === 'auto' || !m ? 'auto（后端决定）' : m}`;
+  });
+  if (parts.length) console.log(`模型：${parts.join('  ')}`);
+}
 async function cmdDebate({ positional, flags }) {
   const question = positional.join(' ').trim() || flags.question;
   if (!question) {
@@ -196,12 +198,14 @@ async function cmdDebate({ positional, flags }) {
     return false;
   }
   const cfg = loadConfig();
+  applyModels(cfg, flags.model);
   const include = flags.agents ? String(flags.agents).split(',').map((s) => s.trim()) : null;
   const agents = createAgents(cfg, { include });
   const aId = flags.a || 'claude';
   const bId = flags.b || 'codex';
   const a = resolveAgent(agents, aId);
   const b = resolveAgent(agents, bId);
+  printModels(cfg, [aId, bId, flags.synth || cfg.defaults?.synthAgent]);
 
   const used = [aId, bId];
   const synth = pickSynth(flags.synth, agents, used);
@@ -233,10 +237,12 @@ async function cmdReview({ positional, flags }) {
     return false;
   }
   const cfg = loadConfig();
+  applyModels(cfg, flags.model);
   const include = flags.agents ? String(flags.agents).split(',').map((s) => s.trim()) : null;
   const agents = createAgents(cfg, { include });
   const writer = resolveAgent(agents, flags.writer || 'claude');
   const reviewer = resolveAgent(agents, flags.reviewer || 'codex');
+  printModels(cfg, [flags.writer || 'claude', flags.reviewer || 'codex']);
 
   const workdir = flags.workdir ? resolve(String(flags.workdir)) : process.cwd();
   if (!existsSync(workdir)) mkdirSync(workdir, { recursive: true });

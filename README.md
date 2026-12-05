@@ -69,6 +69,24 @@ node src/cli.mjs review --task "Write a clock script" --writer claude --reviewer
 node src/cli.mjs ui
 ```
 
+## Picking models
+
+Each channel has a `model` in `bridge.config.json`, and you can override it per run without editing anything:
+
+```bash
+# only the codex side switches model for this one run
+node src/cli.mjs debate "llama.cpp or ollama on a 4GB laptop?" --model codex=SCNet-Max
+
+# let the relay decide (the bridge then passes no model name at all)
+node src/cli.mjs review --task "write a clock script" --model claude=auto,codex=auto
+```
+
+`--model <channel>=<name>` takes a comma-separated list. `auto` means "do not name a model" — each CLI then falls back to whatever its provider considers default. In the panel the same thing is three dropdowns under the participants row (and two in the work/review row): the first entry is *use config*, the second is *auto*, then whatever your relay actually advertises at `/v1/models`.
+
+`doctor` reports both: what you configured and what the relay offers, so a mismatch ("configured `deepseek-flash`, relay only knows `SCNet-Max`") is visible instead of silent.
+
+Models are still explicit per call — no channel guesses. That is deliberate: a bridge where nobody can say which model produced which paragraph is not auditable, and a debate between two instances of the same model proves nothing.
+
 ## Configuration
 
 The first `doctor` run auto-detects where the clients live and writes `bridge.config.json` (git-ignored):

@@ -19,6 +19,7 @@ import { join, basename } from 'node:path';
 import { connect } from 'node:net';
 import { ROOT, CONFIG_PATH, RUNS_DIR, ARTIFACTS_DIR, loadConfig } from './config.mjs';
 import { KNOWN_AGENTS } from './adapters/index.mjs';
+import { listModels } from './util/models.mjs';
 
 const UI_FILE = join(ROOT, 'src', 'ui.html');
 const LIVE_DIR = join(ROOT, 'runs', '.live');
@@ -113,7 +114,7 @@ function listArtifacts(dir) {
   return out;
 }
 
-function startJob({ mode, question, a, b, synth, rounds, loops, writer, reviewer, workdir }) {
+function startJob({ mode, question, a, b, synth, rounds, loops, writer, reviewer, workdir, models }) {
   ensureLive();
   const id = `job-${Date.now().toString(36)}`;
   const logPath = join(LIVE_DIR, `${id}.log`);
@@ -129,6 +130,12 @@ function startJob({ mode, question, a, b, synth, rounds, loops, writer, reviewer
   } else {
     throw new Error(`未知模式：${mode}`);
   }
+  // 这次运行临时指定的模型（auto 表示让后端自己决定）
+  const modelArg = Object.entries(models || {})
+    .filter(([, v]) => v)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(',');
+  if (modelArg) args.push('--model', modelArg);
 
   const child = spawn(process.execPath, args, {
     cwd: ROOT,
@@ -329,6 +336,19 @@ export function startServer({ port = 18080, host = '127.0.0.1' } = {}) {
         } catch (err) {
           sendJson(res, 500, { error: err?.message || String(err) });
         }
+        return;
+      }
+      if (req.method === 'GET' && p === '/api/models') {
+        const cfg = loadConfig();
+        const pairs = [['claude', cfg.claude], ['codex', cfg.codex], ['dsh', cfg.claude]];
+        const out = {};
+        for (const [id, c] of pairs) {
+          const listed = c ? await listModels(c.baseUrl, c.token) : null;
+          const own = (cfg[id] && cfg[id].model) || (id === 'dsh' && cfg.claude ? cfg.claude.model : '');
+          const options = Array.from(new Set([...(listed || []), own].filter(Boolean)));
+          out[id] = { current: own || '', options };
+        }
+        sendJson(res, 200, out);
         return;
       }
       if (req.method === 'GET' && p === '/api/runs') {

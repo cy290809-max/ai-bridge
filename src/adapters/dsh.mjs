@@ -29,7 +29,8 @@ function ensureHome(c, cfg) {
   copyCredentials(join(homedir(), '.dsh'), home);
   const overlay = join(home, 'bridge.patch.yml');
   const baseURL = (cfg.claude && cfg.claude.baseUrl) || 'http://127.0.0.1:18791/claude-desktop';
-  const model = (cfg.claude && cfg.claude.model) || 'claude-sonnet-5';
+  // 自己的 model 优先，没设就跟着 claude 通道走；auto = 不写 model 字段，用 profile 默认。
+  const model = (c.model && c.model !== 'auto' && c.model) || ((cfg.claude && cfg.claude.model !== 'auto' && cfg.claude.model) || '');
   const text = [
     `# 由 ai-bridge 生成：把 DSH 的模型请求指到本机中转，绕开它自己的账号额度`,
     `- id: llm-deepseek`,
@@ -40,7 +41,7 @@ function ensureHome(c, cfg) {
     `- id: agent-default-model`,
     `  config:`,
     `    provider: deepseek-official`,
-    `    model: ${model}`,
+    ...(model ? [`    model: ${model}`] : []),
     ``,
   ].join('\n');
   writeFileSync(overlay, text, 'utf8');
@@ -65,7 +66,7 @@ export function createDshAdapter(cfg) {
   return {
     id: 'dsh',
     label: 'DeepSeek Harness',
-    channel: `dsh --profile headless → 本机中转 (${(cfg.claude && cfg.claude.model) || 'claude-sonnet-5'})`,
+    channel: `dsh --profile headless → 本机中转 (${(c.model && c.model !== 'auto' ? c.model : (cfg.claude && cfg.claude.model)) || 'auto'})`,
     async available() {
       const useJs = Boolean(c.binJs) && existsSync(c.binJs);
       if (!useJs && !(c.cmd && existsSync(c.cmd))) {

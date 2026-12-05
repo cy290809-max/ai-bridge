@@ -15,9 +15,11 @@ function ensureHome(c) {
     try { copyFileSync(authSrc, authDst); } catch { /* 复制失败就让 codex 自己处理 */ }
   }
   const cfgPath = join(home, 'config.toml');
+  const auto = !c.model || c.model === 'auto';
   const cfgText = [
     `model_provider = "bridge"`,
-    `model = "${c.model}"`,
+    // auto：不写 model，让 provider（中转）自己挑默认模型。
+    ...(auto ? [] : [`model = "${c.model}"`]),
     `model_reasoning_effort = "medium"`,
     ``,
     `[model_providers.bridge]`,
@@ -49,6 +51,7 @@ export function extractCodexAnswer(stdout) {
 
 export function createCodexAdapter(cfg) {
   const c = cfg.codex || {};
+  const auto = !c.model || c.model === 'auto';
 
   async function invoke({ prompt, system, timeoutMs = 300000, cwd }) {
     const home = ensureHome(c);
@@ -63,7 +66,7 @@ export function createCodexAdapter(cfg) {
   return {
     id: 'codex',
     label: 'ChatGPT (Codex)',
-    channel: `codex.exe exec → ${c.baseUrl} (${c.model})`,
+    channel: `codex.exe exec → ${c.baseUrl} (${auto ? 'auto' : c.model})`,
     async available() {
       if (!c.exe) return '找不到 codex.exe（ChatGPT 桌面版没装或路径变了）';
       return true;
