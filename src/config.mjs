@@ -88,13 +88,23 @@ function detectCodex() {
 
 /** DSH 命令行：dsh headless 是它自带的一次性任务入口。 */
 function detectDsh() {
-  const cmd = pick(join(ROAMING, 'npm', 'dsh.cmd'), join(LOCAL, 'Programs', 'DeepSeek Harness', 'resources', 'runtime', 'cli', 'bin', 'dsh.cmd'));
-  // 优先直接跑 bin.js（不经过 cmd.exe）：提示词里的引号不会被 shell 再解释一遍。
+  const desktop = join(LOCAL, 'Programs', 'DeepSeek Harness');
+  const cmd = pick(join(ROAMING, 'npm', 'dsh.cmd'), join(desktop, 'resources', 'runtime', 'cli', 'bin', 'dsh.cmd'));
+  // 优先直接跑 JS 入口（不经过 cmd.exe）：提示词里的引号不会被 shell 再解释一遍，
+  // 而且 cmd.exe 单条命令行只允许 8191 字符，走 shell 会把长提示词截断。
+  // 两种部署的入口不同：npm 版是 @deepseek-ai/dsh/lib/bin.js，
+  // 桌面版是 resources/app/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js。
   const binJs = pick(
     join(ROAMING, 'npm', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'),
-    join(LOCAL, 'Programs', 'DeepSeek Harness', 'resources', 'app', 'dsh', 'lib', 'bin.js'),
+    join(desktop, 'resources', 'app', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js'),
+    join(desktop, 'resources', 'app', 'dsh', 'lib', 'bin.js'),
   );
-  return { cmd, binJs, node: process.execPath, home: join(ROOT, '.dsh-home'), profile: 'headless' };
+  // 桌面版入口要用它自带的 node（版本对齐，且不依赖用户 PATH 里的 Node）。
+  const node = pick(
+    join(desktop, 'resources', 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', 'node.exe'),
+    join(desktop, 'resources', 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', 'node'),
+  ) || process.execPath;
+  return { cmd, binJs, node, home: join(ROOT, '.dsh-home'), profile: 'headless' };
 }
 
 export function detectAll() {

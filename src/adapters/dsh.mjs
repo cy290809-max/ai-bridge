@@ -67,12 +67,16 @@ export function createDshAdapter(cfg) {
     label: 'DeepSeek Harness',
     channel: `dsh --profile headless → 本机中转 (${(cfg.claude && cfg.claude.model) || 'claude-sonnet-5'})`,
     async available() {
-      if (!c.binJs && !c.cmd) return '找不到 dsh（DeepSeek Harness 没装或路径变了）';
+      const useJs = Boolean(c.binJs) && existsSync(c.binJs);
+      if (!useJs && !(c.cmd && existsSync(c.cmd))) {
+        return '找不到 dsh 入口（DeepSeek Harness 没装，或装完路径变了——跑 doctor --refresh 重新探测）';
+      }
       return true;
     },
     async ask({ prompt, timeoutMs = 300000, cwd }) {
-      if (!c.binJs && !c.cmd) {
-        const e = new Error('找不到 dsh');
+      const useJs = Boolean(c.binJs) && existsSync(c.binJs);
+      if (!useJs && !(c.cmd && existsSync(c.cmd))) {
+        const e = new Error('找不到 dsh 入口（跑 doctor --refresh 重新探测）');
         e.code = 'UNAVAILABLE';
         throw e;
       }
@@ -80,9 +84,9 @@ export function createDshAdapter(cfg) {
       // headless 从 argv 取 prompt，没有 argv 解析器，所以整段提示词就是一个参数。
       // 直接 node <bin.js> 起，不经过 cmd.exe——避免引号被 shell 再解释一遍（prompt 里有 " 就会截断）。
       // 代价是受 Windows 命令行长度限制，超长要截（下面留了安全余量）。
-      const MAX = 26000;
+      // 走 JS 入口时受 Windows 命令行长度限制（32767）；走 cmd.exe 时只有 8191，要留余量。
+      const MAX = useJs ? 26000 : 7000;
       const safePrompt = prompt.length > MAX ? `${prompt.slice(0, MAX)}\n…（提示词过长，尾部已截断）` : prompt;
-      const useJs = Boolean(c.binJs);
       const cmd = useJs ? c.node || process.execPath : c.cmd;
       const args = useJs
         ? [c.binJs, '--profile', c.profile || 'headless', '--patch', overlay, safePrompt]

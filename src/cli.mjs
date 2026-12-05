@@ -75,6 +75,38 @@ function tcpReachable(port, host = '127.0.0.1', timeoutMs = 1200) {
   });
 }
 
+/** 问中转要模型清单：OpenAI 风格和 Anthropic 风格都试一遍，拿不到就返回 null。 */
+async function listModels(baseUrl, token) {
+  if (!baseUrl) return null;
+  const base = String(baseUrl).replace(/\/+$/, '');
+  const cands = base.endsWith('/v1') ? [`${base}/models`] : [`${base}/v1/models`, `${base}/models`];
+  for (const url of cands) {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 6000);
+    try {
+      const r = await fetch(url, {
+        signal: ac.signal,
+        headers: {
+          authorization: `Bearer ${token || ''}`,
+          'x-api-key': token || '',
+          'anthropic-version': '2023-06-01',
+        },
+      });
+      if (!r.ok) continue;
+      const j = await r.json();
+      const arr = Array.isArray(j.data) ? j.data : Array.isArray(j.models) ? j.models : null;
+      if (!arr) continue;
+      const ids = arr.map((m) => m && (m.id || m.name || m.model)).filter(Boolean);
+      if (ids.length) return ids;
+    } catch {
+      /* 换下一个地址试 */
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
 async function cmdDoctor({ flags }) {
   const cfg = flags.refresh ? saveConfig(detectAll()) : loadConfig();
   console.log(`配置：${CONFIG_PATH}`);
@@ -88,6 +120,29 @@ async function cmdDoctor({ flags }) {
   for (const [name, port] of relays) {
     const ok = await tcpReachable(port);
     console.log(`  ${ok ? '✅' : '❌'} ${name}  127.0.0.1:${port}${ok ? '' : '（没起来：先把对应桌面版打开）'}`);
+  }
+
+  console.log('\n【可用模型】');
+  const modelRows = [
+    ['claude', cfg.claude && cfg.claude.baseUrl, cfg.claude && cfg.claude.model, cfg.claude && cfg.claude.token],
+    ['codex', cfg.codex && cfg.codex.baseUrl, cfg.codex && cfg.codex.model, cfg.codex && cfg.codex.token],
+    ['dsh', cfg.claude && cfg.claude.baseUrl, cfg.claude && cfg.claude.model, 'sk-local-shim'],
+  ];
+  const seenModel = new Set();
+  for (const [id, baseUrl, want, token] of modelRows) {
+    if (!baseUrl) continue;
+    const ids = await listModels(baseUrl, token);
+    if (!ids) {
+      console.log(`  ${id.padEnd(7)} 中转没给模型清单，按配置用 ${want || '（未设置）'}`);
+      continue;
+    }
+    const has = ids.includes(want);
+    const shown = ids.slice(0, 8).join(', ') + (ids.length > 8 ? ` …共 ${ids.length} 个` : '');
+    console.log(`  ${id.padEnd(7)} ${has ? '✅' : '⚠'} 用 ${want || '（未设置）'}｜可选：${shown}`);
+    seenModel.add(`${baseUrl}|${want}`);
+  }
+  if (seenModel.size === 1 && modelRows.filter((r) => r[1]).length > 1) {
+    console.log('  ⚠ 几条通道指向同一个中转/同一个模型——这样"三个 AI 讨论"其实是同一个模型在自言自语。');
   }
 
   console.log('\n【三个通道】');

@@ -88,6 +88,10 @@ node src/cli.mjs ui
 
 `desktop/` 里是一个 WinForms + WebView2 的壳：双击就起服务、开窗口，没有地址栏、没有标签页。
 
+**不想自己编译**：直接下 [Releases](https://github.com/cy290809-max/ai-bridge/releases/latest) 里的 `ai-bridge-desktop-*.zip`（约 280KB，含编译好的 `AI中转站.exe` 和 WebView2 运行时 DLL），解到源码目录双击即可。它只是外壳，底层仍要按上面「快速开始」把源码跑通。
+
+自己编译：
+
 ```powershell
 # 拉 WebView2 的 DLL（从 NuGet 取，不联网装运行时）+ 用系统自带 csc 编译
 powershell -ExecutionPolicy Bypass -File desktop/build.ps1
