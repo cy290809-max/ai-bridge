@@ -1,0 +1,38 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  demo:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      # 离线演示：两个 mock 通道跑完整的辩论与「写-审」流程，不花任何额度
+      - name: demo（辩论 + 分工）
+        run: node src/cli.mjs demo
+
+      - name: 断言产物确实生成
+        shell: bash
+        run: |
+          ls -R runs demo/artifacts artifacts 2>/dev/null || true
+          test -n "$(find runs -name result.md | head -1)"
+
+      - name: 语法自检
+        shell: bash
+        run: |
+          for f in $(find src -name '*.mjs'); do node --check "$f"; done
+          node -e "const fs=require('fs');const s=fs.readFileSync('src/ui.html','utf8');new Function(s.match(/<script>([\s\S]*)<\/script>/)[1]);console.log('ui.html ok')"
