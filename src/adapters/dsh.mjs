@@ -28,22 +28,28 @@ function ensureHome(c, cfg) {
   if (!existsSync(cwd)) mkdirSync(cwd, { recursive: true });
   copyCredentials(join(homedir(), '.dsh'), home);
   const overlay = join(home, 'bridge.patch.yml');
-  const baseURL = (cfg.claude && cfg.claude.baseUrl) || 'http://127.0.0.1:18791/claude-desktop';
-  // 自己的 model 优先，没设就跟着 claude 通道走；auto = 不写 model 字段，用 profile 默认。
-  const model = (c.model && c.model !== 'auto' && c.model) || ((cfg.claude && cfg.claude.model !== 'auto' && cfg.claude.model) || '');
-  const text = [
-    `# 由 ai-bridge 生成：把 DSH 的模型请求指到本机中转，绕开它自己的账号额度`,
-    `- id: llm-deepseek`,
-    `  config:`,
-    `    baseURL: ${baseURL}`,
-    `    apiKeyEnv: ${KEY_ENV}`,
-    `    reasoningEffort: off`,
-    `- id: agent-default-model`,
-    `  config:`,
-    `    provider: deepseek-official`,
-    ...(model ? [`    model: ${model}`] : []),
-    ``,
-  ].join('\n');
+  // 只有当用户给了一个上游端点时才改写 provider；否则完全用它自己的账号和默认模型。
+  const baseURL = (cfg.claude && cfg.claude.baseUrl) || '';
+  const model = (c.model && c.model !== 'auto' && c.model) || '';
+  const lines = ['# 由 ai-bridge 生成'];
+  if (baseURL) {
+    lines.push(
+      '# 把 DSH 的模型请求指到指定的兼容端点，绕开它自己的账号额度',
+      '- id: llm-deepseek',
+      '  config:',
+      `    baseURL: ${baseURL}`,
+      `    apiKeyEnv: ${KEY_ENV}`,
+      '    reasoningEffort: off',
+      '- id: agent-default-model',
+      '  config:',
+      '    provider: deepseek-official',
+      ...(model ? [`    model: ${model}`] : []),
+    );
+  } else if (model) {
+    lines.push('- id: agent-default-model', '  config:', `    model: ${model}`);
+  }
+  lines.push('');
+  const text = lines.join('\n');
   writeFileSync(overlay, text, 'utf8');
   return { home, overlay };
 }
@@ -66,7 +72,7 @@ export function createDshAdapter(cfg) {
   return {
     id: 'dsh',
     label: 'DeepSeek Harness',
-    channel: `dsh --profile headless → 本机中转 (${(c.model && c.model !== 'auto' ? c.model : (cfg.claude && cfg.claude.model)) || 'auto'})`,
+    channel: `dsh --profile headless → ${(cfg.claude && cfg.claude.baseUrl) ? 'upstream relay' : 'own account'} (${(c.model && c.model !== 'auto' ? c.model : 'auto')})`,
     async available() {
       const useJs = Boolean(c.binJs) && existsSync(c.binJs);
       if (!useJs && !(c.cmd && existsSync(c.cmd))) {

@@ -69,32 +69,32 @@ node src/cli.mjs review --task "Write a clock script" --writer claude --reviewer
 node src/cli.mjs ui
 ```
 
-## Picking models
+## Models
 
-Each channel has a `model` in `bridge.config.json`, and you can override it per run without editing anything:
+Three layers, in order of precedence:
+
+1. **What each app already uses.** With nothing configured the bridge passes no model name at all: Claude Code uses whatever `claude` is logged in with, Codex uses whatever `~/.codex/config.toml` says, DSH uses its own default. Leave it alone and that is what runs.
+2. **`model` in `bridge.config.json`.** Set it per channel to pin a model for every run.
+3. **Per-run override.** `--model claude=<name>,codex=<name>` on the CLI, or the dropdowns in the panel. `auto` means "do not name one", i.e. fall back to layer 1.
 
 ```bash
-# only the codex side switches model for this one run
-node src/cli.mjs debate "llama.cpp or ollama on a 4GB laptop?" --model codex=SCNet-Max
-
-# let the relay decide (the bridge then passes no model name at all)
-node src/cli.mjs review --task "write a clock script" --model claude=auto,codex=auto
+node src/cli.mjs debate "is a monorepo worth it for a 3-person team?" --model claude=auto,codex=auto
+node src/cli.mjs review --task "write a port scanner" --model reviewer=some-model-name
 ```
 
-`--model <channel>=<name>` takes a comma-separated list. `auto` means "do not name a model" — each CLI then falls back to whatever its provider considers default. In the panel the same thing is three dropdowns under the participants row (and two in the work/review row): the first entry is *use config*, the second is *auto*, then whatever your relay actually advertises at `/v1/models`.
+The panel shows three dropdowns (two in writer/review mode): *use config*, *auto*, the models your endpoint actually advertises, and *custom…* when it advertises nothing. The **same** button copies one pick to the other channels - useful when all three point at one relay.
 
-`doctor` reports both: what you configured and what the relay offers, so a mismatch ("configured `deepseek-flash`, relay only knows `SCNet-Max`") is visible instead of silent.
+**The three apps do not sync models with each other**, and the bridge cannot make them: they are separate processes with separate config files and separate providers, and a Claude model name means nothing to Codex. What is synced is the run: the bridge decides which model each channel uses for this run, passes it explicitly on the command line, and records it in the transcript. Wanting all three on one model is a bridge-level choice (the same button, or one `model` value in config), not an app-level one.
 
-Models are still explicit per call — no channel guesses. That is deliberate: a bridge where nobody can say which model produced which paragraph is not auditable, and a debate between two instances of the same model proves nothing.
-
+`doctor` prints both sides - what you configured, what the endpoint advertises - so a stale name is visible instead of silently ignored.
 ## Configuration
 
 The first `doctor` run auto-detects where the clients live and writes `bridge.config.json` (git-ignored):
 
 ```jsonc
 {
-  "claude": { "exe": "...\\claude.exe", "model": "claude-sonnet-5", "baseUrl": "http://127.0.0.1:18791/anthropic", "token": "sk-..." },
-  "codex":  { "exe": "...\\codex.exe",  "model": "gpt-5-codex", "baseUrl": "http://127.0.0.1:18790/v1", "token": "..." },
+  "claude": { "exe": "...\\claude.exe", "model": "auto", "baseUrl": "https://your-endpoint.example/anthropic", "token": "sk-..." },
+  "codex":  { "exe": "...\\codex.exe",  "model": "auto", "baseUrl": "https://your-endpoint.example/v1", "token": "..." },
   "dsh":    { "cmd": "...\\dsh.cmd" },
   "defaults": { "debateRounds": 4, "reviewLoops": 3 }
 }
@@ -104,8 +104,8 @@ Whatever `baseUrl` points at is the model that channel uses. It can be any OpenA
 
 ```
 【可用模型】
-  claude  中转没给模型清单，按配置用 claude-sonnet-5
-  codex   ⚠ 用 deepseek-flash｜可选：SCNet-Max
+  claude  endpoint advertises no model list; using the one from config
+  codex   ⚠ configured some-model, endpoint offers: other-model
   ⚠ 几条通道指向同一个中转/同一个模型——这样"三个 AI 讨论"其实是同一个模型在自言自语。
 ```
 
@@ -115,7 +115,7 @@ The `dsh` channel runs with its own `DSH_HOME` (`.dsh-home/`) and an overlay pat
 
 `desktop/` is a WinForms + WebView2 shell: double-click, it starts the service and opens a window with no address bar and no tabs.
 
-**Don't want to build it?** Grab `ai-bridge-desktop-*.zip` from [Releases](https://github.com/cy290809-max/ai-bridge/releases/latest) (~280KB, prebuilt `AI中转站.exe` plus the WebView2 runtime DLLs) and unzip it into the source folder. It is only the shell — the backend still has to be running per *Quick start* above.
+**Don't want to build it?** Grab `ai-bridge-desktop-*.zip` from [Releases](https://github.com/cy290809-max/ai-bridge/releases/latest) (~280KB, prebuilt `ai-bridge.exe` plus the WebView2 runtime DLLs) and unzip it into the source folder. It is only the shell — the backend still has to be running per *Quick start* above.
 
 Build it yourself:
 

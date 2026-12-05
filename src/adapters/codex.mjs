@@ -52,10 +52,18 @@ export function extractCodexAnswer(stdout) {
 export function createCodexAdapter(cfg) {
   const c = cfg.codex || {};
   const auto = !c.model || c.model === 'auto';
+  // 没配端点 = 原生模式：用用户自己的 ~/.codex（自己的登录/自己的 provider）。
+  const native = !c.baseUrl;
 
   async function invoke({ prompt, system, timeoutMs = 300000, cwd }) {
-    const home = ensureHome(c);
     const full = system ? `${system}\n\n---\n\n${prompt}` : prompt;
+    if (native) {
+      const args = ['exec', '--skip-git-repo-check', '-C', cwd || process.cwd()];
+      if (!auto) args.push('-m', c.model);
+      const home = c.srcHome || join(homedir(), '.codex');
+      return run(c.exe, args, { timeoutMs, env: { ...process.env, CODEX_HOME: home }, input: full });
+    }
+    const home = ensureHome(c);
     return run(
       c.exe,
       ['exec', '--skip-git-repo-check', '-C', cwd || process.cwd()],
@@ -66,7 +74,7 @@ export function createCodexAdapter(cfg) {
   return {
     id: 'codex',
     label: 'ChatGPT (Codex)',
-    channel: `codex.exe exec → ${c.baseUrl} (${auto ? 'auto' : c.model})`,
+    channel: `codex.exe exec → ${c.baseUrl || 'own config'} (${auto ? 'auto' : c.model})`,
     async available() {
       if (!c.exe) return '找不到 codex.exe（ChatGPT 桌面版没装或路径变了）';
       return true;

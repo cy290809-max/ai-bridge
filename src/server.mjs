@@ -198,15 +198,19 @@ function hostPort(urlStr, fallbackPort) {
 async function agentHealth() {
   const cfg = loadConfig();
   const out = [];
-  const claudeTarget = hostPort(cfg.claude?.baseUrl, 18791);
-  const codexTarget = hostPort(cfg.codex?.baseUrl, 18790);
+  const claudeTarget = cfg.claude?.baseUrl ? hostPort(cfg.claude.baseUrl, 0) : null;
+  const codexTarget = cfg.codex?.baseUrl ? hostPort(cfg.codex.baseUrl, 0) : null;
+  // 没配端点就表示「用这个应用自己的账号」：不探测端口，直接算可用。
+  const one = (id, target, model) => (target
+    ? probePort(target.host, target.port).then((r) => {
+      out.push({ id, ok: r.ok, ms: r.ms, model, target: `${target.host}:${target.port}` });
+    })
+    : Promise.resolve().then(() => {
+      out.push({ id, ok: true, ms: null, model, target: 'own account' });
+    }));
   const jobs = [
-    probePort(claudeTarget.host, claudeTarget.port).then((r) => {
-      out.push({ id: 'claude', ok: r.ok, ms: r.ms, model: cfg.claude?.model, target: `${claudeTarget.host}:${claudeTarget.port}` });
-    }),
-    probePort(codexTarget.host, codexTarget.port).then((r) => {
-      out.push({ id: 'codex', ok: r.ok, ms: r.ms, model: cfg.codex?.model, target: `${codexTarget.host}:${codexTarget.port}` });
-    }),
+    one('claude', claudeTarget, cfg.claude?.model),
+    one('codex', codexTarget, cfg.codex?.model),
     Promise.resolve().then(() => {
       const ok = Boolean(cfg.dsh?.binJs || cfg.dsh?.cmd);
       out.push({ id: 'dsh', ok, ms: null, model: cfg.dsh?.profile, target: ok ? '本地 CLI' : '没找到 dsh' });

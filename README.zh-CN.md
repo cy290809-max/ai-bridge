@@ -69,32 +69,32 @@ node src/cli.mjs review --task "写一个时钟脚本" --writer claude --reviewe
 node src/cli.mjs ui
 ```
 
-## 换模型
+## 模型
 
-每条通道在 `bridge.config.json` 里有个 `model`，也能**每次运行临时换**，不用改配置：
+三层，优先级从低到高：
+
+1. **三个应用原本用什么就用什么。** 什么都不配时，桥不传任何模型名：Claude Code 用它登录账号的默认模型，Codex 用 `~/.codex/config.toml` 里写的，DSH 用它自己的默认。你不碰这块，跑的就是这个。
+2. **`bridge.config.json` 里的 `model`。** 给某条通道钉一个模型，之后每次都用它。
+3. **单次覆盖。** 命令行 `--model claude=<名字>,codex=<名字>`，或面板上的下拉框。`auto` 表示「不点名」，即退回第 1 层。
 
 ```bash
-# 这次只把 codex 那边换成 SCNet-Max
-node src/cli.mjs debate "4GB 老笔记本跑 llama.cpp 还是 ollama" --model codex=SCNet-Max
-
-# 交给中转自己决定（这时不传任何模型名）
-node src/cli.mjs review --task "写一个时钟脚本" --model claude=auto,codex=auto
+node src/cli.mjs debate "三个人的小团队要不要上 monorepo" --model claude=auto,codex=auto
+node src/cli.mjs review --task "写一个端口扫描器" --model reviewer=某个模型名
 ```
 
-`--model <通道>=<模型>` 可以逗号分隔写多条。`auto` 的含义是「不点名」——由各自的 provider 决定用哪个默认模型。面板里就是参与者下面那三个下拉（分工模式是两个）：第一项「跟随配置」、第二项「auto（后端决定）」，后面是这个中转 `/v1/models` 里真报出来的模型。
+面板上是三个下拉（分工模式两个）：*跟随配置*、*auto*、你的端点真正报出来的模型，以及端点什么都不报时的*自定义…*。**统一**按钮把其中一个选择套到其余通道——三条通道指向同一个中转时很省事。
 
-`doctor` 两边都会报：你配的是什么、中转给的是什么，所以「配的是 `deepseek-flash`、中转只认 `SCNet-Max`」这种不一致会直接显示出来，而不是悄悄用它跑。
+**三个应用之间不会同步模型**，桥也做不到：它们是各自独立的进程、各自的配置文件、各自的 provider，某个 Claude 模型名对 Codex 没有意义。同步的是**这一次运行**：桥决定这次每条通道用哪个模型，在命令行里显式传过去，记进 transcript。真要让三条都用一个模型，那是在桥这一层做的决定（统一按钮，或配置里同一个 `model`），不是应用层的。
 
-模型始终是逐次显式指定，没有哪条通道自己猜。这是故意的：如果一个桥说不清哪段话是哪个模型写的，它就不可审计；两个同一个模型的实例互相辩论，也证明不了任何事。
-
+`doctor` 会把两边都打出来——你配的是什么、端点报的是什么——这样名字过时了会直接看见，而不是被悄悄忽略。
 ## 配置
 
 首次 `doctor` 会自动探测三台客户端在本机的位置，结果写进 `bridge.config.json`（该文件已在 `.gitignore` 里）：
 
 ```jsonc
 {
-  "claude": { "exe": "...\\claude.exe", "model": "claude-sonnet-5", "baseUrl": "http://127.0.0.1:18791/anthropic", "token": "sk-..." },
-  "codex":  { "exe": "...\\codex.exe",  "model": "gpt-5-codex", "baseUrl": "http://127.0.0.1:18790/v1", "token": "..." },
+  "claude": { "exe": "...\\claude.exe", "model": "auto", "baseUrl": "https://your-endpoint.example/anthropic", "token": "sk-..." },
+  "codex":  { "exe": "...\\codex.exe",  "model": "auto", "baseUrl": "https://your-endpoint.example/v1", "token": "..." },
   "dsh":    { "cmd": "...\\dsh.cmd" },
   "defaults": { "debateRounds": 4, "reviewLoops": 3 }
 }
@@ -104,8 +104,8 @@ node src/cli.mjs review --task "写一个时钟脚本" --model claude=auto,codex
 
 ```
 【可用模型】
-  claude  中转没给模型清单，按配置用 claude-sonnet-5
-  codex   ⚠ 用 deepseek-flash｜可选：SCNet-Max
+  claude  endpoint advertises no model list; using the one from config
+  codex   ⚠ configured some-model, endpoint offers: other-model
   ⚠ 几条通道指向同一个中转/同一个模型——这样"三个 AI 讨论"其实是同一个模型在自言自语。
 ```
 
@@ -115,7 +115,7 @@ node src/cli.mjs review --task "写一个时钟脚本" --model claude=auto,codex
 
 `desktop/` 里是一个 WinForms + WebView2 的壳：双击就起服务、开窗口，没有地址栏、没有标签页。
 
-**不想自己编译**：直接下 [Releases](https://github.com/cy290809-max/ai-bridge/releases/latest) 里的 `ai-bridge-desktop-*.zip`（约 280KB，含编译好的 `AI中转站.exe` 和 WebView2 运行时 DLL），解到源码目录双击即可。它只是外壳，底层仍要按上面「快速开始」把源码跑通。
+**不想自己编译**：直接下 [Releases](https://github.com/cy290809-max/ai-bridge/releases/latest) 里的 `ai-bridge-desktop-*.zip`（约 280KB，含编译好的 `ai-bridge.exe` 和 WebView2 运行时 DLL），解到源码目录双击即可。它只是外壳，底层仍要按上面「快速开始」把源码跑通。
 
 自己编译：
 

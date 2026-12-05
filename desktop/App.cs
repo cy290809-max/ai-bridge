@@ -46,7 +46,7 @@ internal static class App
         Application.SetCompatibleTextRenderingDefault(false);
 
         Form form = new Form();
-        form.Text = "ai-bridge 中转站";
+        form.Text = "ai-bridge";
         form.Icon = LoadIcon();
         form.StartPosition = FormStartPosition.CenterScreen;
         form.ClientSize = new Size(1280, 860);

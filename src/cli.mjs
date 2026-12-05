@@ -83,21 +83,27 @@ async function cmdDoctor({ flags }) {
   console.log(`配置：${CONFIG_PATH}`);
   console.log(`工作目录：${ROOT}\n`);
 
-  const relays = [
-    ['Claude 线路 (Anthropic 兼容)', 18791],
-    ['ChatGPT 线路 (OpenAI 兼容)', 18790],
+  // 用户配了自建中转就探一下；没配就是「用应用自己的账号」，这里不报错。
+  console.log('【端点】');
+  const endpoints = [
+    ['claude', cfg.claude && cfg.claude.baseUrl],
+    ['codex', cfg.codex && cfg.codex.baseUrl],
   ];
-  console.log('【本机中转】');
-  for (const [name, port] of relays) {
-    const ok = await tcpReachable(port);
-    console.log(`  ${ok ? '✅' : '❌'} ${name}  127.0.0.1:${port}${ok ? '' : '（没起来：先把对应桌面版打开）'}`);
+  for (const [id, url] of endpoints) {
+    if (!url) { console.log(`  ${id.padEnd(7)} 用 ${id} 自己的登录/默认端点`); continue; }
+    const m = String(url).match(/^https?:\/\/([^/:]+)(?::(\d+))?/);
+    const host = m ? m[1] : '127.0.0.1';
+    const port = m && m[2] ? Number(m[2]) : 443;
+    const loopback = host === '127.0.0.1' || host === 'localhost';
+    const ok = loopback ? await tcpReachable(port) : true;
+    console.log(`  ${id.padEnd(7)} ${ok ? '✅' : '❌'} ${url}${ok ? '' : '（连不上：这个中转没起来）'}`);
   }
 
   console.log('\n【可用模型】');
   const modelRows = [
     ['claude', cfg.claude && cfg.claude.baseUrl, cfg.claude && cfg.claude.model, cfg.claude && cfg.claude.token],
     ['codex', cfg.codex && cfg.codex.baseUrl, cfg.codex && cfg.codex.model, cfg.codex && cfg.codex.token],
-    ['dsh', cfg.claude && cfg.claude.baseUrl, cfg.claude && cfg.claude.model, 'sk-local-shim'],
+    ['dsh', cfg.claude && cfg.claude.baseUrl, (cfg.dsh && cfg.dsh.model) || (cfg.claude && cfg.claude.model), (cfg.claude && cfg.claude.token) || ''],
   ];
   const seenModel = new Set();
   for (const [id, baseUrl, want, token] of modelRows) {

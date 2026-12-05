@@ -1,5 +1,5 @@
 <#
-  构建桌面 App：AI中转站.exe
+  Build the desktop shell: ai-bridge.exe
   ------------------------------------------------------------
   做的事：
     1. 从 NuGet 取 Microsoft.Web.WebView2（不需要装 SDK，也不需要联网装运行时；
@@ -52,7 +52,7 @@ if (-not (Test-Path $ico)) {
 
 # 3. 编译
 $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
-$exe = Join-Path $root 'AI中转站.exe'
+$exe = Join-Path $root 'ai-bridge.exe'
 Write-Host "编译 …"
 & $csc /nologo /target:winexe /platform:x64 /optimize+ `
   "/win32icon:$ico" `

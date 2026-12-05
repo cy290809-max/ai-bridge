@@ -44,8 +44,10 @@ function detectClaude() {
   const exe = findFile(join(LOCAL, 'Claude-3p', 'claude-code'), 'claude.exe', 4)
     || findFile(join(LOCAL, 'Programs'), 'claude.exe', 5);
   const libDir = join(LOCAL, 'Claude-3p', 'configLibrary');
-  let baseUrl = 'http://127.0.0.1:18791/claude-desktop';
-  let model = 'claude-sonnet-5';
+  // 默认什么都不指定：用 Claude 自己的登录/默认端点、默认模型。
+  // 只有本机真有网关配置（或设置了环境变量）才覆盖。
+  let baseUrl = process.env.ANTHROPIC_BASE_URL || '';
+  let model = process.env.ANTHROPIC_MODEL || 'auto';
   if (existsSync(libDir)) {
     for (const name of readdirSync(libDir)) {
       if (!name.endsWith('.json')) continue;
@@ -62,7 +64,7 @@ function detectClaude() {
     baseUrl,
     model,
     // 本机 shim 不校验 Bearer；若日后换成真网关，这里改成真 key 即可。
-    token: process.env.ANTHROPIC_AUTH_TOKEN || 'sk-local-gateway',
+    token: process.env.ANTHROPIC_AUTH_TOKEN || (baseUrl ? 'sk-bridge' : ''),
   };
 }
 
@@ -70,9 +72,11 @@ function detectClaude() {
 function detectCodex() {
   const exe = findFile(join(LOCAL, 'OpenAI', 'Codex', 'bin'), 'codex.exe', 3);
   const srcHome = join(HOME, '.codex');
-  let model = 'deepseek-flash';
-  let baseUrl = 'http://127.0.0.1:18790/v1';
-  let token = 'dummy';
+  // 默认不指定端点：直接用它自己 config.toml 里的 provider（可能是 ChatGPT 登录，
+  // 也可能是用户自己配的中转）。没配 model 就让 provider 决定。
+  let model = process.env.CODEX_MODEL || 'auto';
+  let baseUrl = process.env.CODEX_BASE_URL || '';
+  let token = process.env.CODEX_TOKEN || '';
   const cfgPath = join(srcHome, 'config.toml');
   if (existsSync(cfgPath)) {
     const txt = readFileSync(cfgPath, 'utf8');

@@ -10,8 +10,8 @@ export function createClaudeAdapter(cfg) {
   const auto = !c.model || c.model === 'auto';
   const env = {
     ...process.env,
-    ANTHROPIC_BASE_URL: c.baseUrl,
-    ANTHROPIC_AUTH_TOKEN: c.token || 'sk-local-gateway',
+    // 只有配置了端点才覆盖；否则让它用自己登录好的账号。
+    ...(c.baseUrl ? { ANTHROPIC_BASE_URL: c.baseUrl, ANTHROPIC_AUTH_TOKEN: c.token || 'sk-bridge' } : {}),
     ...(auto ? {} : {
       ANTHROPIC_MODEL: c.model,
       ANTHROPIC_SMALL_FAST_MODEL: c.model,
@@ -32,7 +32,7 @@ export function createClaudeAdapter(cfg) {
   return {
     id: 'claude',
     label: 'Claude',
-    channel: `claude.exe -p → ${c.baseUrl} (${c.model})`,
+    channel: `claude.exe -p → ${c.baseUrl || 'own account'} (${auto ? 'auto' : c.model})`,
     async available() {
       if (!c.exe) return '找不到 claude.exe（Claude 桌面版没装或路径变了）';
       return true;

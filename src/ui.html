@@ -275,6 +275,7 @@
         <select id="modelA" class="modelpick" style="flex:1" title="A 用哪个模型"></select>
         <select id="modelB" class="modelpick" style="flex:1" title="B 用哪个模型"></select>
         <select id="modelS" class="modelpick" style="flex:1" title="合并者用哪个模型"></select>
+        <button class="chip" type="button" data-sync="debate" title="把左边的选择套到全部">统一</button>
       </div>
     </div>
 
@@ -293,6 +294,7 @@
       <div class="row" style="gap:6px">
         <select id="modelW" class="modelpick" style="flex:1" title="写手用哪个模型"></select>
         <select id="modelR" class="modelpick" style="flex:1" title="审查方用哪个模型"></select>
+        <button class="chip" type="button" data-sync="review" title="把左边的选择套到全部">统一</button>
       </div>
     </div>
 
@@ -531,14 +533,40 @@ function fillModel(sel) {
   const info = (MODELS && MODELS[ch]) || { current: '', options: [] };
   const prev = sel.dataset.model || '';
   const en = document.documentElement.lang === 'en';
+  const list = info.options || [];
   const opts = ['<option value="">' + (en ? 'use config' : '跟随配置') + '</option>'];
   opts.push('<option value="auto">' + (en ? 'auto' : 'auto（后端定）') + '</option>');
-  (info.options || []).forEach((m) => opts.push('<option value="' + esc(m) + '">' + esc(m) + '</option>'));
+  list.forEach((m) => opts.push('<option value="' + esc(m) + '">' + esc(m) + '</option>'));
+  // 已经手填过的自定义模型也要留在列表里，否则一切换通道就丢了
+  if (prev && prev !== 'auto' && !list.includes(prev)) opts.push('<option value="' + esc(prev) + '">' + esc(prev) + '</option>');
+  opts.push('<option value="__custom__">' + (en ? 'custom…' : '自定义…') + '</option>');
   const pick = $(sel.dataset.mbox);
   if (!pick) return;
   pick.innerHTML = opts.join('');
-  pick.value = (info.options || []).includes(prev) || prev === 'auto' ? prev : '';
+  pick.value = !prev || prev === '__custom__' ? '' : prev;
   pick.dataset.model = pick.value;
+}
+
+/** 手填模型名：中转不报模型清单时就靠它。 */
+function ensureCustom(pick, name) {
+  if (!name) return;
+  if (!Array.from(pick.options).some((o) => o.value === name)) {
+    const o = document.createElement('option');
+    o.value = name;
+    o.textContent = name;
+    pick.insertBefore(o, pick.querySelector('option[value="__custom__"]'));
+  }
+  pick.value = name;
+  pick.dataset.model = name;
+}
+
+/** 把第一个下拉的选择套到同组其余下拉（三条通道指向同一中转时省事）。 */
+function syncModels(group) {
+  const ids = group === 'review' ? ['#modelW', '#modelR'] : ['#modelA', '#modelB', '#modelS'];
+  const src = $(ids[0]);
+  const v = src.value;
+  ids.slice(1).forEach((id) => { const el = $(id); el.value = v; el.dataset.model = v; });
+  toast(document.documentElement.lang === 'en' ? 'models aligned' : '已统一模型');
 }
 
 async function start() {
@@ -741,6 +769,11 @@ $('#fxBtn').addEventListener('click', () => applyFx(document.body.classList.cont
    做法：不改造每处模板，而是在文本节点上做替换。静态文案和 JS 动态渲染出来的
    文案都会经过同样的路径，MutationObserver 负责接住后来插入的节点。 */
 const EN_MAP = [
+  ['统一', 'align'],
+  ['自定义…', 'custom…'],
+  ['跟随配置', 'use config'],
+  ['auto（后端定）', 'auto'],
+  ['把左边的选择套到全部', 'apply this pick to the rest'],
   ['｜ 是（双方 AGREE）', '｜ agreed (both AGREE)'],
   ['｜ 否（到轮数上限仍未一致）', '｜ not converged (hit round limit)'],
   ['| 是（双方 AGREE）', '| agreed (both AGREE)'],
@@ -1007,7 +1040,17 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopF
   ['#a', '#b', '#synth', '#writer', '#reviewer'].forEach((s) => {
     $(s).addEventListener('change', () => fillModel($(s)));
   });
-  $$('.modelpick').forEach((el) => el.addEventListener('change', () => { el.dataset.model = el.value; }));
+  $$('.modelpick').forEach((el) => el.addEventListener('change', () => {
+    if (el.value === '__custom__') {
+      const en = document.documentElement.lang === 'en';
+      const name = prompt(en ? 'Model name to pass to this CLI (leave empty for default):' : '要传给这个 CLI 的模型名（留空表示用默认）：', '');
+      el.value = '';
+      if (name && name.trim()) ensureCustom(el, name.trim());
+      return;
+    }
+    el.dataset.model = el.value;
+  }));
+  $$('[data-sync]').forEach((btn) => btn.addEventListener('click', () => syncModels(btn.dataset.sync)));
   renderTemplates('debate');
   loadHealth();
   setInterval(loadHealth, 30000);
