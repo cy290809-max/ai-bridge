@@ -243,6 +243,7 @@
   </div>
   <div class="pills" id="pills"></div>
   <span class="grow"></span>
+  <button class="btn-ghost btn-icon" id="langBtn" title="切换语言">EN</button>
   <button class="btn-ghost btn-icon" id="themeBtn" title="切换主题">◐</button>
   <button class="btn-ghost btn-icon" id="fxBtn" title="粒子开关">✦</button>
   <button class="btn-ghost btn-icon" id="refresh" title="刷新记录 (Ctrl+R)">⟳</button>
@@ -689,6 +690,140 @@ function applyFx(on) {
 }
 $('#fxBtn').addEventListener('click', () => applyFx(document.body.classList.contains('fx-off')));
 
+/* ───────── 语言（中文 / English）─────────
+   做法：不改造每处模板，而是在文本节点上做替换。静态文案和 JS 动态渲染出来的
+   文案都会经过同样的路径，MutationObserver 负责接住后来插入的节点。 */
+const EN_MAP = [
+  ['| 是（双方 AGREE）', '| agreed (both AGREE)'],
+  ['| 否（到轮数上限仍未一致）', '| not converged (hit round limit)'],
+  ['这条记录的实时日志没留下（实时只对当场开跑的任务有效）。', 'No live log was kept for this run (live logs only exist while a run is in progress).'],
+  ['切到「全程对话」看过程。', 'Switch to Transcript to follow it.'],
+  ['这次没有 transcript）', 'no transcript for this run)'],
+  ['这次没有结论文件）', 'no result file for this run)'],
+  ['这次没有原始消息）', 'no raw messages for this run)'],
+  ['ai-bridge 中转站', 'ai-bridge'],
+  ['切换主题', 'Toggle theme'],
+  ['粒子开关', 'Particles'],
+  ['切换语言', 'Switch language'],
+  ['刷新记录 (Ctrl+R)', 'Refresh (Ctrl+R)'],
+  ['合并者', 'Merger'],
+  ['互相对论', 'Debate'],
+  ['分工协作', 'Work + review'],
+  ['参与者', 'Participants'],
+  ['辩论：要讨论的问题', 'Debate: the question to argue'],
+  ['分工：要干的活（写什么、什么要求）', 'Review: the work to do (what, and what you need)'],
+  ['A / B / 合并', 'A / B / merge'],
+  ['最多轮数', 'Max rounds'],
+  ['问题 / 任务', 'Question / task'],
+  ['搜索记录… (Ctrl+K)', 'Search runs… (Ctrl+K)'],
+  ['历史记录', 'History'],
+  ['技术选型', 'Tech choice'],
+  ['代码风格', 'Code style'],
+  ['方案对撞', 'Architecture clash'],
+  ['写脚本', 'Write script'],
+  ['写文档', 'Write docs'],
+  ['修 bug', 'Fix bugs'],
+  ['全程对话', 'Transcript'],
+  ['结论 / 成品', 'Result'],
+  ['原始消息', 'Raw messages'],
+  ['复制结论', 'Copy result'],
+  ['下载 Markdown', 'Download Markdown'],
+  ['在资源管理器打开', 'Reveal in Explorer'],
+  ['打开目录', 'Open folder'],
+  ['正在读记录…', 'Loading runs…'],
+  ['没有匹配的记录', 'No matching runs'],
+  ['填个问题，按 ', 'Type a question, press '],
+  ['让两个 AI 开始。', 'to start.'],
+  ['左边点一条记录可以回看全过程。', 'Click a run on the left to replay it.'],
+  ['这次没有额外产物文件。', 'No extra artifact files.'],
+  ['已派活：', 'Dispatched: '],
+  ['记录：', 'runs: '],
+  ['已开始下载', 'Download started'],
+  ['已复制到剪贴板', 'Copied to clipboard'],
+  ['已请求停止', 'Stop requested'],
+  ['已刷新', 'Refreshed'],
+  ['正在跑…', 'running…'],
+  ['返工轮数', 'rework'],
+  ['有结论', 'has result'],
+  ['写 → 审', 'write → review'],
+  ['工作目录（可空）', 'Work dir (optional)'],
+  ['跑完了，去看结论', 'Finished — check the result'],
+  ['切到「全程对话」看过程。', 'Switch to Transcript to follow it.'],
+  ['日志流断了', 'Log stream dropped'],
+  ['跑完了', 'finished'],
+  ['结束了', 'ended'],
+  ['连接中…', 'connecting…'],
+  ['复制', 'Copy'],
+  ['下载', 'Download'],
+  ['全部', 'All'],
+  ['实时', 'Live'],
+  ['辩论', 'Debate'],
+  ['分工', 'Review'],
+  ['开始', 'Start'],
+  ['停止', 'Stop'],
+];
+let lang = 'zh';
+const ATTRS = ['title', 'placeholder'];
+
+function translate(text) {
+  let out = text;
+  for (const [zh, en] of EN_MAP) if (out.includes(zh)) out = out.split(zh).join(en);
+  return out;
+}
+function trNode(node) {
+  if (node.nodeValue == null) return;
+  if (node.__zh === undefined) node.__zh = node.nodeValue;
+  const src = node.__zh;
+  const want = lang === 'en' ? translate(src) : src;
+  if (node.nodeValue !== want) node.nodeValue = want;
+}
+function trAttr(el) {
+  if (!el.getAttribute) return;
+  for (const a of ATTRS) {
+    const cur = el.getAttribute(a);
+    if (cur == null) continue;
+    const key = '__zh_' + a;
+    if (el[key] === undefined) el[key] = cur;
+    const want = lang === 'en' ? translate(el[key]) : el[key];
+    if (cur !== want) el.setAttribute(a, want);
+  }
+}
+function walkLang(root) {
+  if (!root) return;
+  if (root.nodeType === 3) trNode(root);
+  if (root.nodeType === 1) trAttr(root);
+  if (root.querySelectorAll) {
+    root.querySelectorAll('[title], [placeholder]').forEach(trAttr);
+    const it = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = it.nextNode())) trNode(n);
+  }
+}
+function applyLang(l) {
+  lang = l === 'en' ? 'en' : 'zh';
+  document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+  document.title = lang === 'en' ? 'ai-bridge' : 'ai-bridge 中转站';
+  localStorage.setItem('bridge.lang', lang);
+  const btn = $('#langBtn');
+  if (btn) btn.textContent = lang === 'en' ? '中' : 'EN';
+  walkLang(document.body);
+}
+new MutationObserver((muts) => {
+  if (lang !== 'en') return;
+  for (const m of muts) {
+    if (m.type === 'characterData') trNode(m.target);
+    else if (m.type === 'attributes') trAttr(m.target);
+    else if (m.addedNodes) m.addedNodes.forEach(walkLang);
+  }
+}).observe(document.body, {
+  subtree: true,
+  childList: true,
+  characterData: true,
+  attributes: true,
+  attributeFilter: ATTRS,
+});
+$('#langBtn').addEventListener('click', () => applyLang(lang === 'en' ? 'zh' : 'en'));
+
 /* ───────── 粒子 ───────── */
 const canvas = $('#fx');
 const ctx = canvas.getContext('2d');
@@ -797,6 +932,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopF
 /* ───────── 启动 ───────── */
 (async function init() {
   const q = new URLSearchParams(location.search);
+  applyLang(q.get('lang') || localStorage.getItem('bridge.lang') || 'zh');
   applyTheme(q.get('theme') || localStorage.getItem('bridge.theme') || 'dark');
   const fxOn = q.get('fx') ? q.get('fx') !== 'off' : localStorage.getItem('bridge.fx') !== 'off';
   document.body.classList.toggle('fx-off', !fxOn);

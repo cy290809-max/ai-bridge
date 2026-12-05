@@ -1,75 +1,77 @@
-# ai-bridge（AI 中转站）
+# ai-bridge
 
-把本机上的几个 AI 命令行接成一条流水线：**让它们互相辩论、互相挑错，或者一个干活一个审查，循环到双方都认可为止。**
+**English** · [中文](README.zh-CN.md)
 
-不用你在旁边手动复制粘贴传话，也不用把三个 App 的窗口并排摆着看。
+Wire the AI CLIs already installed on your machine into one pipeline: **let them debate each other, point out each other's mistakes, or have one do the work while the other reviews it — looping until both sides agree.**
 
-![深色界面](docs/screenshot-dark.png)
+No copy-pasting between chat windows, no babysitting three apps side by side.
 
-<sub>左：选模式、选谁参与、写问题；右：实时日志 / 全程对话 / 结论·成品 / 原始消息。</sub>
+![Dark UI](docs/screenshot-en.png)
 
-## 两种用法
+<sub>Left: pick a mode, pick who joins, write the question. Right: live log / full transcript / verdict & artifacts / raw messages.</sub>
 
-**互相对论（debate）**
+## Two modes
 
-两个 AI 就同一个问题各自表态，然后从第二轮起互相看对方的上一轮答复、挑错、改进，直到*双方都标 `AGREE`*，再由第三个 AI（或任意一方）把两份答案合并成一份结论。没谈拢也不会假装谈拢——结论里会单列「双方仍未谈拢的分歧」。
+**Debate**
 
-**分工协作（review）**
+Two AIs answer the same question independently, then from round two on they read each other's previous answer, find flaws, and revise — until *both* mark `AGREE`. A third AI (or either participant) then merges the two answers into one conclusion. If they never agree, the bridge does not pretend they did: the conclusion gets an explicit "what they still disagree on" section.
 
-一个写（writer），另一个审（reviewer）。审查方只回 `裁决：PASS` 或 `裁决：CHANGES`，附必须修的问题；有 CHANGES 就打回去重写，直到 PASS 或用完轮数。产出是**真文件**（写进 `--workdir`），不是聊天记录。
+**Review (work + audit)**
+
+One writes, the other reviews. The reviewer only answers `裁决：PASS` / `裁决：CHANGES` plus the issues that must be fixed; a `CHANGES` verdict sends the work back for a rewrite until it passes or the loop budget is spent. The output is a **real file** on disk (written into `--workdir`), not a chat log.
 
 ```
-$ node src/cli.mjs review --task "写一个零依赖的 Node 脚本 tools/net-alive.mjs，探测一批 URL 是否可达，输出耗时与状态码" --writer claude --reviewer codex --loops 3
-[第 1 轮 · Claude 写] 51.0s  › 写入 net-alive.mjs (2394 字符)
-[第 1 轮 · ChatGPT (Codex) 审] 105.8s
-  ✅ 审查通过（第 1 轮）
+$ node src/cli.mjs review --task "Write a dependency-free Node script tools/net-alive.mjs that probes a list of URLs and prints latency + status code" --writer claude --reviewer codex --loops 3
+[round 1 · Claude writes] 51.0s  › wrote net-alive.mjs (2394 chars)
+[round 1 · ChatGPT (Codex) reviews] 105.8s
+  ✅ review passed (round 1)
 ```
 
-## 它怎么做的
+## How it works
 
-不碰任何 App 的私有协议，只调用它们各自**已经能用**的命令行：
+No private app protocols — it only calls the CLIs each client **already ships**:
 
-| 通道 | 调用方式 | 说明 |
+| Channel | Invocation | Notes |
 | --- | --- | --- |
-| `claude` | `claude -p "<prompt>"` | Claude Code CLI，`-p` 一次性模式 |
+| `claude` | `claude -p "<prompt>"` | Claude Code CLI, one-shot mode |
 | `codex` | `codex exec "<prompt>"` | OpenAI Codex CLI |
-| `dsh` | `dsh headless "<prompt>"` | DeepSeek Harness 无头模式 |
-| `mock` | 进程内 | 离线演示用，不花额度 |
+| `dsh` | `dsh headless "<prompt>"` | DeepSeek Harness headless |
+| `mock` | in-process | offline demo, costs nothing |
 
-每个通道是一个适配器，接口就四个东西：`available()`、`ask()`、`label`、`channel`。想接别的 CLI，照 `src/adapters/claude.mjs` 抄 40 行即可。
+Each channel is an adapter with a four-item surface: `available()`, `ask()`, `label`, `channel`. To support another CLI, copy ~40 lines from `src/adapters/claude.mjs`.
 
-**为什么读进程输出要用临时文件而不是管道。** Windows 上 `spawn(cmd, { stdio: 'pipe' })` 在受限环境里会直接 `EPERM`（沙箱不允许开命名管道），`.cmd` 文件直接 spawn 又会 `EINVAL`。所以 `src/util/proc.mjs` 用临时文件当 stdin/stdout/stderr，并把 `.cmd/.bat` 包进 `cmd.exe /d /s /c "…"`。这是让桥在真实 Windows 机器上跑起来的关键一行。
+**Why process output goes through temp files instead of pipes.** On Windows, `spawn(cmd, { stdio: 'pipe' })` fails with `EPERM` in restricted environments (the sandbox refuses named pipes), and spawning `.cmd` directly fails with `EINVAL`. So `src/util/proc.mjs` uses temp files as stdin/stdout/stderr and wraps `.cmd`/`.bat` in `cmd.exe /d /s /c "…"`. That one detail is what makes the bridge actually run on a real Windows box.
 
-**失败怎么分类。** 各个 CLI 的退出码毫无规律，而且模型的**正文里**经常出现「429」「rate limit」这类词。只看退出码会把好答案丢掉，只看关键字会把好答案误判成限流。`failureKind()` 的判据是：*有正文、又不像错误信封 → 就是正常答案*；只有出现 `"type":"error"`、`API Error`、`Reaches Maximum Limit` 这类信封、并且没有正文时，才算 `RATE_LIMIT`；空输出 + 非零退出 = `UNAVAILABLE`。只有 `TIMEOUT` / `RATE_LIMIT` 会重试（指数退避 + 抖动）。
+**How failures are classified.** CLI exit codes are wildly inconsistent, and model **prose** regularly contains words like "429" and "rate limit". Trusting exit codes throws away good answers; trusting keywords mislabels them as throttled. `failureKind()` uses this rule: *has text and does not look like an error envelope → it is a valid answer*. Only a real envelope (`"type":"error"`, `API Error`, `Reaches Maximum Limit`) with no text counts as `RATE_LIMIT`; empty output with a non-zero exit is `UNAVAILABLE`. Only `TIMEOUT` / `RATE_LIMIT` are retried (exponential backoff with jitter).
 
-**怎么算「谈拢了」。** 双方都明确标了 `AGREE` 才算。措辞相似度（Jaccard）只写进记录供诊断，不作为判据——否则两个 AI 说同一件事但一详一略时永远收敛不了，这是实测踩出来的。
+**What "agreed" means.** Both sides must explicitly mark `AGREE`. Text similarity (Jaccard) is recorded for diagnostics only and never gates convergence — otherwise two AIs describing the same thing at different lengths could never converge. That was learned the hard way.
 
-## 快速开始
+## Quick start
 
-要求：Node.js ≥ 20，Windows 10/11（Linux/macOS 也能跑，`proc.mjs` 有 fallback）。
+Requirements: Node.js ≥ 20, Windows 10/11 (Linux/macOS work too — `proc.mjs` has a fallback path).
 
 ```bash
-# 1. 体检：看三个通道能不能用
+# 1. Health check: are the three channels callable?
 node src/cli.mjs doctor --probe --refresh
 
-# 2. 不花额度，先看全流程长什么样
+# 2. Free of charge: watch the whole flow with fake agents
 node src/cli.mjs demo
 
-# 3. 证明"真的是互相传话"而不是各自自说自话：
-#    A 抽一个随机码 → 只凭 A 的原文让 B 复述 → C 核对
+# 3. Prove the AIs really relay messages: A draws a random code,
+#    B must repeat it from A's transcript only, C verifies
 node src/cli.mjs verify
 
-# 4. 真跑
-node src/cli.mjs debate "4GB 内存无独显的老笔记本，本地跑小模型选 llama.cpp 还是 ollama"
-node src/cli.mjs review --task "写一个时钟脚本" --writer claude --reviewer codex
+# 4. For real
+node src/cli.mjs debate "Old 4GB laptop, no dGPU: llama.cpp or ollama for local models?"
+node src/cli.mjs review --task "Write a clock script" --writer claude --reviewer codex
 
-# 5. 打开面板（网页 + 桌面 App 同一个页面）
+# 5. Open the panel (same page for browser and desktop app)
 node src/cli.mjs ui
 ```
 
-## 配置
+## Configuration
 
-首次 `doctor` 会自动探测三台客户端在本机的位置，结果写进 `bridge.config.json`（该文件已在 `.gitignore` 里）：
+The first `doctor` run auto-detects where the clients live and writes `bridge.config.json` (git-ignored):
 
 ```jsonc
 {
@@ -80,60 +82,67 @@ node src/cli.mjs ui
 }
 ```
 
-`baseUrl` 指向哪，桥就把哪个模型当作这条通道。你可以指向本机的任意 OpenAI/Anthropic 兼容中转，也可以直接填云厂商地址——桥不绑定任何一家。**想让三条通道真正是三个不同的模型，就得让它们指向三个不同的后端**；如果三个 App 恰好共用同一个免费中转，那"三个 AI 讨论"其实是同一个模型在自言自语，`doctor` 的输出会把这一点如实标出来。
+Whatever `baseUrl` points at is the model that channel uses. It can be any OpenAI/Anthropic-compatible relay on your machine, or a cloud endpoint — the bridge is vendor-neutral. **If you want three genuinely different models, they must point at three different backends.** If your three clients happen to share one relay (common with free tiers), "three AIs debating" is really one model talking to itself, and `doctor` says so explicitly:
 
-`dsh` 通道使用独立的 `DSH_HOME`（`.dsh-home/`）和一份 overlay patch，不会动你 `~/.dsh` 里的任何配置。
+```
+【可用模型】
+  claude  中转没给模型清单，按配置用 claude-sonnet-5
+  codex   ⚠ 用 deepseek-flash｜可选：SCNet-Max
+  ⚠ 几条通道指向同一个中转/同一个模型——这样"三个 AI 讨论"其实是同一个模型在自言自语。
+```
 
-## 桌面 App
+The `dsh` channel runs with its own `DSH_HOME` (`.dsh-home/`) and an overlay patch, so it never touches your `~/.dsh`.
 
-`desktop/` 里是一个 WinForms + WebView2 的壳：双击就起服务、开窗口，没有地址栏、没有标签页。
+## Desktop app
 
-**不想自己编译**：直接下 [Releases](https://github.com/cy290809-max/ai-bridge/releases/latest) 里的 `ai-bridge-desktop-*.zip`（约 280KB，含编译好的 `AI中转站.exe` 和 WebView2 运行时 DLL），解到源码目录双击即可。它只是外壳，底层仍要按上面「快速开始」把源码跑通。
+`desktop/` is a WinForms + WebView2 shell: double-click, it starts the service and opens a window with no address bar and no tabs.
 
-自己编译：
+**Don't want to build it?** Grab `ai-bridge-desktop-*.zip` from [Releases](https://github.com/cy290809-max/ai-bridge/releases/latest) (~280KB, prebuilt `AI中转站.exe` plus the WebView2 runtime DLLs) and unzip it into the source folder. It is only the shell — the backend still has to be running per *Quick start* above.
+
+Build it yourself:
 
 ```powershell
-# 拉 WebView2 的 DLL（从 NuGet 取，不联网装运行时）+ 用系统自带 csc 编译
+# Fetch the WebView2 DLLs from NuGet + compile with the csc that ships with Windows
 powershell -ExecutionPolicy Bypass -File desktop/build.ps1
 ```
 
-> 为什么不用 Edge 的 `--app=` 模式：由非浏览器进程拉起时渲染进程常常起不来（窗口空白、标题停在 URL）；加 `--disable-gpu-sandbox` 能修好，但会顶出一条"不受支持的命令行标志"警告条。WebView2 是同一套内核、自带运行时，没有这些问题。
+> Why not Edge's `--app=` mode: when launched from a non-browser process the renderer often never starts (blank window, title stuck on the URL). `--disable-gpu-sandbox` fixes it but triggers an "unsupported command-line flag" warning bar. WebView2 is the same engine with its own runtime and none of those problems.
 
-界面细节：毛玻璃面板、极光背景 + 会闪会躲鼠标的粒子层、通道健康灯、历史搜索与筛选、问题模板、`Ctrl+Enter` 开跑 / `Esc` 停、完成后复制·下载·打开产物目录、关掉窗口再开能接回正在跑的任务。
+UI details: frosted-glass panels, aurora background with a particle layer that flickers and dodges the cursor, per-channel health lights, history search and filtering, question templates, `Ctrl+Enter` to run / `Esc` to stop, copy·download·open-folder on the result, and the panel reattaches to a run that is still in flight if you close and reopen the window. The UI has a **中 / EN** switch in the header (persisted, also `?lang=en`); the built-in prompts and CLI messages are Chinese, so models answer in Chinese by default.
 
-![浅色界面](docs/screenshot-light.png)
+![Light UI](docs/screenshot-en-light.png)
 
-## 目录
+## Layout
 
 ```
-src/cli.mjs              命令入口：doctor / debate / review / verify / chat / demo / ui
-src/config.mjs           探测三台客户端 + 读写 bridge.config.json
-src/adapters/*.mjs       每个通道一个适配器
-src/flows/*.mjs          两种协作流程（提示词、裁决解析、收敛判定）
-src/util/proc.mjs        子进程执行（临时文件当 stdio）+ 失败分类 + 重试
-src/server.mjs           零依赖 HTTP + SSE 面板后端
-src/ui.html              面板前端（单文件，无构建）
-desktop/App.cs           WebView2 桌面壳
-runs/<时间戳>/           每次运行的 transcript.md / result.md / messages.jsonl
+src/cli.mjs              entry point: doctor / debate / review / verify / chat / demo / ui
+src/config.mjs           detect the three clients + read/write bridge.config.json
+src/adapters/*.mjs       one adapter per channel
+src/flows/*.mjs          the two collaboration flows (prompts, verdict parsing, convergence)
+src/util/proc.mjs        subprocess execution (temp files as stdio) + failure classes + retry
+src/server.mjs           dependency-free HTTP + SSE panel backend
+src/ui.html              panel front end (single file, no build step)
+desktop/App.cs           WebView2 desktop shell
+runs/<timestamp>/        transcript.md / result.md / messages.jsonl per run
 ```
 
-## 已知限制
+## Known limitations
 
-- 只支持一次性的 `-p` / `exec` / `headless` 调用，不是常驻会话；上下文靠每轮重发（所以提示词里必须自带背景）。
-- DSH 的 headless 冷启动要 25–45 秒（整台 harness 起一遍），适合当"合并/裁判"，不适合进辩论主循环。
-- 上游限流是常态。桥会重试并退避，但**一个 3 轮辩论真跑下来 3–6 分钟**是正常范围。
-- 桌面壳只在 Windows 上验证过；Linux/macOS 用 `node src/cli.mjs ui` + 浏览器即可。
+- One-shot `-p` / `exec` / `headless` calls only — no persistent sessions. Context is re-sent every round, so prompts must carry their own background.
+- DSH headless has a 25–45s cold start (it boots the whole harness). Great as a merger/judge, bad inside the debate loop.
+- Upstream throttling is normal. The bridge backs off and retries, but a real 3-round debate taking 3–6 minutes is expected.
+- The desktop shell is only tested on Windows. On Linux/macOS use `node src/cli.mjs ui` with a browser.
 
-## 网络提示
+## Network note (mainland China)
 
-`github.com` 在国内有时会解析到一个连不上的 IP。`git clone` 卡住时可以指定一个能连的地址（换成你 ping 得通的那个）：
+`github.com` sometimes resolves to an unreachable IP there. If `git clone` hangs, pin a reachable address (use whichever pings for you):
 
 ```bash
 git -c http.curloptResolve=github.com:443:140.82.113.3 clone https://github.com/cy290809-max/ai-bridge.git
 ```
 
-同理，`push` 也可以用这个参数。长期生效就写进仓库配置：`git config http.curloptResolve github.com:443:140.82.113.3`。
+The same flag works for `push`. To make it permanent: `git config http.curloptResolve github.com:443:140.82.113.3`.
 
-## 许可
+## License
 
-MIT，见 [LICENSE](LICENSE)。
+MIT — see [LICENSE](LICENSE).
