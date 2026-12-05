@@ -531,8 +531,8 @@ function fillModel(sel) {
   const info = (MODELS && MODELS[ch]) || { current: '', options: [] };
   const prev = sel.dataset.model || '';
   const en = document.documentElement.lang === 'en';
-  const opts = ['<option value="">' + (en ? 'Use config (' : '跟随配置（') + esc(info.current || (en ? 'default' : '默认')) + '）</option>'];
-  opts.push('<option value="auto">' + (en ? 'auto (backend decides)' : 'auto（后端决定）') + '</option>');
+  const opts = ['<option value="">' + (en ? 'use config' : '跟随配置') + '</option>'];
+  opts.push('<option value="auto">' + (en ? 'auto' : 'auto（后端定）') + '</option>');
   (info.options || []).forEach((m) => opts.push('<option value="' + esc(m) + '">' + esc(m) + '</option>'));
   const pick = $(sel.dataset.mbox);
   if (!pick) return;
